@@ -162,7 +162,7 @@ const SAMPLES = [
 const DEVICE_LABELS = {
   available: ["ok", "Ready · available"],
   downloadable: ["wait", "Not downloaded yet · downloadable"],
-  downloading: ["wait", "Downloading…"],
+  downloading: ["wait", "Downloading… (reload to see progress)"],
   unavailable: ["off", "Not supported here · cloud will be used"],
 };
 function setDevice(state, text) {
@@ -192,12 +192,19 @@ $("downloadBtn").addEventListener("click", async () => {
   // Model download must start from a user gesture.
   const bar = $("dlProgress");
   bar.hidden = false;
-  const m = makeModel("prefer_on_device", false);
-  await m.initializeDeviceModel((loaded) => {
-    bar.value = loaded;
-    if (loaded >= 1) setTimeout(refreshDeviceStatus, 1500);
-  });
+  $("downloadBtn").disabled = true;
   setDevice("wait", "Downloading…");
+  const m = makeModel("prefer_on_device", false);
+  try {
+    await m.initializeDeviceModel((loaded) => {
+      bar.value = loaded;
+      setDevice("wait", `Downloading… ${Math.round(loaded * 100)}%`);
+      if (loaded >= 1) setTimeout(refreshDeviceStatus, 1500);
+    });
+  } catch (e) {
+    setDevice("off", "Download failed: " + e.message);
+    $("downloadBtn").disabled = false;
+  }
 });
 
 // ---------- Tabs, samples, image ----------
