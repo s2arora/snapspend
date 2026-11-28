@@ -1,0 +1,54 @@
+# Deploys the live demo to GitHub Pages.
+# The Firebase web config and reCAPTCHA site key are NOT in the repository:
+# they come from repository secrets and are written into firebase-config.js
+# only inside the deployed site.
+name: Deploy demo to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write firebase-config.js from secrets
+        env:
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+          RECAPTCHA_SITE_KEY: ${{ secrets.RECAPTCHA_SITE_KEY }}
+        run: |
+          if [ -z "$FIREBASE_WEB_CONFIG" ] || [ -z "$RECAPTCHA_SITE_KEY" ]; then
+            echo "Set FIREBASE_WEB_CONFIG and RECAPTCHA_SITE_KEY repository secrets first." >&2
+            exit 1
+          fi
+          node -e '
+            const cfg = JSON.parse(process.env.FIREBASE_WEB_CONFIG);
+            const key = process.env.RECAPTCHA_SITE_KEY.trim();
+            const out = "export const firebaseConfig = " + JSON.stringify(cfg, null, 2) + ";\n" +
+                        "export const recaptchaEnterpriseSiteKey = " + JSON.stringify(key) + ";\n";
+            require("fs").writeFileSync("firebase-config.js", out);
+          '
+          mkdir -p _site
+          cp index.html app.js styles.css firebase-config.js LICENSE _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
