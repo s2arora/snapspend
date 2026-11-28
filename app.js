@@ -153,7 +153,7 @@ Rules:
 - merchant: the shop name (for purchases) or the other person/account (for transfers), copied exactly as written; "" only if truly absent.
 - category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer". Convenience stores (편의점) and supermarkets (마트) -> "Groceries"; coffee shops (커피/카페) -> "Cafe".
 - date: YYYY-MM-DD (assume the current year if missing); time: HH:MM 24h; "" if unknown.
-- payment_method: the card or bank name exactly as written in the notification, plus last digits if shown; "" if none.
+- payment_method: only the card or bank name exactly as written, plus last digits only if they are shown; never a date or time; "" if none.
 - confidence: 0 to 1.`;
 }
 
@@ -348,12 +348,23 @@ $("parseBtn").addEventListener("click", async () => {
       parts = [{ text: `${instructions()}\n\nNotification (read from a screenshot):\n"""${transcript}"""` }];
       withImage = false;
     }
-    let { record, source } = await extract(modeSel.value, withImage, parts);
+    let record, source;
     let escalated = false;
+    try {
+      ({ record, source } = await extract(modeSel.value, withImage, parts));
+    } catch (e) {
+      // Gemini Nano occasionally fails outright (e.g. kErrorUnknown on a cold start).
+      // In hybrid mode that is one more reason to ask the cloud.
+      if (modeSel.value !== "prefer_on_device") throw e;
+      console.warn("On-device run failed; asking the cloud", e);
+      ({ record, source } = await extract("only_in_cloud", activeTab === "image", imageParts));
+      escalated = true;
+    }
     // Hybrid escalation: in "prefer on-device" mode, if Gemini Nano's answer looks
     // incomplete (a purchase with no merchant, or low confidence), ask the cloud
     // model once, with the original input. "On-device only" never escalates.
     if (
+      !escalated &&
       modeSel.value === "prefer_on_device" &&
       source === InferenceSource.ON_DEVICE &&
       ((record.kind === "purchase" && !record.merchant) || (record.confidence ?? 1) < 0.6)
@@ -423,7 +434,8 @@ function renderResult(r) {
   const amt = $("amountBig");
   amt.textContent = (isInflow(r) ? "+" : "") + fmtAmount(r);
   amt.className = "amount" + (isInflow(r) ? " plus" : "");
-  $("merchantBig").textContent = r.merchant || "Unknown merchant";
+  $("merchantBig").textContent =
+    r.merchant || (r.kind === "transfer_out" || r.kind === "transfer_in" ? "Bank transfer" : "Unknown merchant");
   const rows = [
     ["Category", `${CATEGORY_ICONS[r.category] || ""} ${r.category}`],
     ["When", [r.date, r.time].filter(Boolean).join(" ") || "—"],
