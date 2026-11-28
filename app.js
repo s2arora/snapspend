@@ -376,13 +376,11 @@ $("parseBtn").addEventListener("click", async () => {
         console.warn("Cloud escalation failed; keeping on-device result", e);
       }
     }
-    // Grounding check: card digits that aren't in the alert were made up, so drop them.
+    // Grounding check on "paid with": keep the card/bank name, and keep card digits
+    // only if they really appear in the alert (Nano sometimes invents them or
+    // drags in the date).
     const sourceText = transcript || (activeTab === "text" ? $("alertText").value : "");
-    if (sourceText && !escalated && record.payment_method) {
-      record.payment_method = record.payment_method
-        .replace(/\(?\d[\d*]*\)?/g, (d) => (sourceText.includes(d.replace(/[()]/g, "")) ? d : ""))
-        .trim();
-    }
+    if (sourceText && record.payment_method) record.payment_method = cleanPaymentMethod(record.payment_method, sourceText);
     if (transcript && !escalated) record.read_on_device = transcript;
     const ms = Math.round(performance.now() - t0);
     lastRecord = { ...record, source, escalated, ms, savedAt: Date.now() };
@@ -399,6 +397,14 @@ $("parseBtn").addEventListener("click", async () => {
     btn.textContent = "Extract expense";
   }
 });
+
+function cleanPaymentMethod(pm, src) {
+  pm = pm.replace(/X{2,}/g, "").trim();
+  const name = (pm.match(/^[^\d(]+/) || [""])[0].trim();
+  const tail = (pm.match(/\(\d{3,4}\)|\d{2,}\*+\d+|\d{4}$/) || [])[0];
+  if (tail && src.includes(tail.replace(/[()]/g, ""))) return tail.startsWith("(") ? name + tail : `${name} ${tail}`.trim();
+  return name;
+}
 
 function stripFences(s) {
   return s.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "").trim();

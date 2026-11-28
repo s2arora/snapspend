@@ -24,7 +24,7 @@ The alerts are also messy. Korean card SMS mix the paid amount with running tota
 | `model.initializeDeviceModel()` with download progress, started from a click | "Download model" button |
 | `result.response.inferenceSource` (`on_device` / `in_cloud`) shown in the UI | result badge |
 | **Hybrid escalation**: in hybrid mode, if Gemini Nano's answer looks incomplete (a purchase with no merchant, or confidence < 0.6), that one alert is re-run with `ONLY_IN_CLOUD` using the original input (text or image). *On-device only* never escalates. | `extract()` + click handler in [`app.js`](app.js) |
-| Small deterministic rules after the model: transfers are always *Transfer*; common shop words (편의점, 커피, taxi, pharmacy…) pin the category so the same shop always lands in the same place; card digits that don't appear in the alert are dropped (Nano sometimes invents them) | `extract()` in [`app.js`](app.js) |
+| Small deterministic rules after the model: transfers are always *Transfer*; common shop words (편의점, 커피, taxi, pharmacy…) pin the category so the same shop always lands in the same place; "paid with" keeps the card or bank name and only card digits that really appear in the alert (Nano sometimes invents digits or drags in the date) | `extract()` in [`app.js`](app.js) |
 | **App Check** (reCAPTCHA Enterprise, debug token on localhost) | top of [`app.js`](app.js) |
 | **Remote Config**: category list, cloud model name and default mode, changeable without redeploying | top of [`app.js`](app.js) |
 
