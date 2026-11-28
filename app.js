@@ -127,6 +127,21 @@ function makeModel(modeKey, withImage) {
   });
 }
 
+// Step 1 for screenshots on the device: Gemini Nano reads the text in the image.
+// Small models are much better at "copy the text" than at "read and reason" in one go,
+// so we transcribe first and then parse the text with the same prompt as pasted alerts.
+const reader = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: {
+    createOptions: {
+      expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image" }],
+      expectedOutputs: [{ type: "text", languages: ["en"] }],
+    },
+  },
+});
+const READ_PROMPT =
+  "Transcribe every line of text in this image exactly as written, keeping Korean characters. Output only the text, one line per line.";
+
 function instructions() {
   const today = new Date().toISOString().slice(0, 10);
   return `You extract one expense record from a bank/card payment notification (SMS, push alert, or app screenshot). The text may be Korean or English.
@@ -300,24 +315,44 @@ $("parseBtn").addEventListener("click", async () => {
   btn.textContent = "Extracting…";
   const t0 = performance.now();
   try {
-    const withImage = activeTab === "image";
+    let withImage = activeTab === "image";
+    let transcript = "";
+    // Screenshots, on-device path: read the text with Nano first, then parse it as text.
+    // If Nano can't run here, fall through to the single image request (cloud in hybrid mode).
+    if (withImage && modeSel.value !== "only_in_cloud") {
+      btn.textContent = "Reading screenshot on-device…";
+      try {
+        const read = await reader.generateContent([{ text: READ_PROMPT }, imagePart]);
+        transcript = read.response.text().trim();
+      } catch (e) {
+        if (modeSel.value === "only_on_device") throw e;
+        console.warn("On-device read failed; sending the image instead", e);
+      }
+      btn.textContent = "Extracting…";
+    }
+    const imageParts = parts;
+    if (transcript) {
+      parts = [{ text: `${instructions()}\n\nNotification (read from a screenshot):\n"""${transcript}"""` }];
+      withImage = false;
+    }
     let { record, source } = await extract(modeSel.value, withImage, parts);
     let escalated = false;
     // Hybrid escalation: in "prefer on-device" mode, if Gemini Nano's answer looks
     // incomplete (a purchase with no merchant, or low confidence), ask the cloud
-    // model once. "On-device only" never escalates.
+    // model once, with the original input. "On-device only" never escalates.
     if (
       modeSel.value === "prefer_on_device" &&
       source === InferenceSource.ON_DEVICE &&
       ((record.kind === "purchase" && !record.merchant) || (record.confidence ?? 1) < 0.6)
     ) {
       try {
-        ({ record, source } = await extract("only_in_cloud", withImage, parts));
+        ({ record, source } = await extract("only_in_cloud", activeTab === "image", imageParts));
         escalated = true;
       } catch (e) {
         console.warn("Cloud escalation failed; keeping on-device result", e);
       }
     }
+    if (transcript && !escalated) record.read_on_device = transcript;
     const ms = Math.round(performance.now() - t0);
     lastRecord = { ...record, source, escalated, ms, savedAt: Date.now() };
     renderResult(lastRecord);
@@ -365,7 +400,7 @@ function renderResult(r) {
   const badge = $("sourceBadge");
   const onDevice = r.source === InferenceSource.ON_DEVICE;
   const label = onDevice
-    ? "📱 On-device · Gemini Nano"
+    ? r.read_on_device ? "📱 On-device · Gemini Nano read + parsed" : "📱 On-device · Gemini Nano"
     : r.source === InferenceSource.IN_CLOUD
       ? r.escalated ? "📱→☁️ Nano unsure, Gemini cloud checked" : "☁️ Cloud · Gemini"
       : r.source;
@@ -382,6 +417,7 @@ function renderResult(r) {
     ["Paid with", r.payment_method || "—"],
     ["Confidence", Math.round((r.confidence || 0) * 100) + "%"],
   ];
+  if (r.read_on_device) rows.push(["Read on-device", r.read_on_device.replace(/\s*\n\s*/g, " · ")]);
   $("result").replaceChildren(
     ...rows.flatMap(([k, v]) => {
       const dt = document.createElement("dt");
