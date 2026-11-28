@@ -2,15 +2,15 @@
 
 **Turn a card payment SMS or a payment screenshot into a clean expense record, privately, using hybrid on-device + cloud AI with Firebase AI Logic.**
 
-Paste a payment alert (Korean or English) or drop a screenshot. SnapSpend pulls out the amount, merchant, category, date, payment method and transaction type (purchase, refund, cancellation, transfer in/out). Chrome's built-in Gemini Nano runs it on your device when it can, and Gemini in the cloud takes over when it can't, or when Nano's answer looks incomplete. A badge shows which one answered and how long it took.
+Drop in a screenshot of a payment screen, or paste a payment alert (Korean or English). SnapSpend pulls out the amount, merchant, category, date, payment method and transaction type (purchase, refund, cancellation, transfer in/out). Chrome's built-in Gemini Nano runs it on your device when it can, and Gemini in the cloud takes over when it can't, or when Nano's answer looks incomplete. A badge shows which one answered and how long it took.
 
 Built for the #BuildHybridAI hackathon (Firebase AI Logic, Nov 2026).
 
 ## Why
 
-Payment alerts are some of the most private text on a phone: card numbers, balances, where you were and when. Most budgeting apps send them to a server to parse them. SnapSpend tries the on-device model first, so in the common case the alert never leaves the browser. The cloud model is only a fallback, and you can turn it off ("On-device only").
+I kept a budget and two things kept breaking it. My card only sends a free payment text for larger amounts, so the small payments (coffee, the convenience store) never got logged. And budgeting apps counted every transfer as spending, so I couldn't see what I'd really spent.
 
-The alerts are also messy. Korean card SMS mix the paid amount with running totals (누적) and balances (잔액), a 승인취소 (cancellation) looks almost the same as a 승인 (purchase), and bank transfers look like spending. A regex breaks on every new card format; a small model with a fixed JSON schema doesn't.
+SnapSpend takes a screenshot of the payment screen, or a pasted alert, and returns one clean record. Transfers are kept out of the spending total. Payment alerts are private (card numbers, balances, where you were and when), so it tries Gemini Nano on your device first. The cloud is a fallback, and you can turn it off ("On-device only").
 
 ## How it uses Firebase AI Logic
 
