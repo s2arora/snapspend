@@ -58,7 +58,7 @@ No build step. The Firebase JS SDK (v13.4.0) is loaded as ES modules from `gstat
 
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) deploys the site on every push to `main`. It writes `firebase-config.js` from two repository secrets, so the config never lives in git:
 
-- `FIREBASE_WEB_CONFIG`: the web app config object as JSON, e.g. `{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}`
+- `FIREBASE_WEB_CONFIG`: the web app config, pasted exactly as the Firebase console shows it (`const firebaseConfig = { apiKey: "...", ... };`) or as JSON
 - `RECAPTCHA_SITE_KEY`: the reCAPTCHA Enterprise site key
 
 Then set Settings > Pages > Source to **GitHub Actions**.

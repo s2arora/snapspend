@@ -37,7 +37,18 @@ jobs:
             exit 1
           fi
           node -e '
-            const cfg = JSON.parse(process.env.FIREBASE_WEB_CONFIG);
+            // Accepts strict JSON or the snippet exactly as the Firebase console shows it
+            // (const firebaseConfig = { apiKey: "...", ... };).
+            const raw = process.env.FIREBASE_WEB_CONFIG;
+            const cfg = {};
+            for (const k of ["apiKey", "authDomain", "projectId", "storageBucket", "messagingSenderId", "appId", "measurementId"]) {
+              const m = raw.match(new RegExp("[\"\x27]?" + k + "[\"\x27]?\\s*:\\s*[\"\x27]([^\"\x27]+)[\"\x27]"));
+              if (m) cfg[k] = m[1];
+            }
+            if (!cfg.apiKey || !cfg.projectId || !cfg.appId) {
+              console.error("FIREBASE_WEB_CONFIG is missing apiKey, projectId or appId.");
+              process.exit(1);
+            }
             const key = process.env.RECAPTCHA_SITE_KEY.trim();
             const out = "export const firebaseConfig = " + JSON.stringify(cfg, null, 2) + ";\n" +
                         "export const recaptchaEnterpriseSiteKey = " + JSON.stringify(key) + ";\n";
