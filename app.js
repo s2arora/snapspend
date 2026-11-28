@@ -376,6 +376,13 @@ $("parseBtn").addEventListener("click", async () => {
         console.warn("Cloud escalation failed; keeping on-device result", e);
       }
     }
+    // Grounding check: card digits that aren't in the alert were made up, so drop them.
+    const sourceText = transcript || (activeTab === "text" ? $("alertText").value : "");
+    if (sourceText && !escalated && record.payment_method) {
+      record.payment_method = record.payment_method
+        .replace(/\(?\d[\d*]*\)?/g, (d) => (sourceText.includes(d.replace(/[()]/g, "")) ? d : ""))
+        .trim();
+    }
     if (transcript && !escalated) record.read_on_device = transcript;
     const ms = Math.round(performance.now() - t0);
     lastRecord = { ...record, source, escalated, ms, savedAt: Date.now() };
