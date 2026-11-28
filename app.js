@@ -293,6 +293,10 @@ $("parseBtn").addEventListener("click", async () => {
     const source = result.response.inferenceSource || (modeSel.value === "only_in_cloud" ? InferenceSource.IN_CLOUD : "unknown");
     const record = JSON.parse(stripFences(result.response.text()));
     record.category = CATEGORIES.includes(record.category) ? record.category : "Other";
+    // Small models sometimes miss this one; a transfer is always a transfer.
+    if (record.kind === "transfer_out" || record.kind === "transfer_in") {
+      if (CATEGORIES.includes("Transfer")) record.category = "Transfer";
+    }
     lastRecord = { ...record, source, ms, savedAt: Date.now() };
     renderResult(lastRecord);
   } catch (e) {
