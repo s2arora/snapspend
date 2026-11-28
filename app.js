@@ -1,0 +1,390 @@
+// SnapSpend — hybrid on-device + cloud payment-alert parser.
+// Firebase AI Logic (firebase/ai) does the extraction. Chrome's built-in
+// Gemini Nano runs it on the device when it can; Gemini in the cloud
+// takes over when it can't.
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
+import {
+  getRemoteConfig,
+  fetchAndActivate,
+  getValue,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-remote-config.js";
+import {
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend,
+  InferenceMode,
+  InferenceSource,
+  Schema,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js";
+import { firebaseConfig, recaptchaEnterpriseSiteKey } from "./firebase-config.js";
+
+// ---------- Firebase setup ----------
+if (String(firebaseConfig.apiKey).includes("PASTE_HERE")) {
+  document.getElementById("error").textContent =
+    "Firebase config missing: copy firebase-config.example.js to firebase-config.js and fill it in (see README).";
+  document.getElementById("error").hidden = false;
+  throw new Error("firebase-config.js not filled in");
+}
+const app = initializeApp(firebaseConfig);
+
+// App Check must be ready before any AI Logic call (enforced for AI Logic).
+// On localhost we use a debug token: the SDK prints it in the console once,
+// then you register it in Firebase console > App Check > Manage debug tokens.
+const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+if (isLocal) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+initializeAppCheck(app, {
+  provider: new ReCaptchaEnterpriseProvider(recaptchaEnterpriseSiteKey),
+  isTokenAutoRefreshEnabled: true,
+});
+
+// Remote Config: categories and the cloud model can change without a redeploy.
+const DEFAULTS = {
+  categories: "Food,Cafe,Groceries,Transport,Shopping,Bills,Health,Entertainment,Transfer,Other",
+  cloud_model: "gemini-3.5-flash-lite",
+  default_mode: "prefer_on_device",
+};
+const rc = getRemoteConfig(app);
+rc.settings.minimumFetchIntervalMillis = 60 * 60 * 1000;
+rc.defaultConfig = DEFAULTS;
+try {
+  await fetchAndActivate(rc);
+} catch (e) {
+  console.warn("Remote Config fetch failed, using defaults", e);
+}
+const CATEGORIES = getValue(rc, "categories").asString().split(",").map((s) => s.trim()).filter(Boolean);
+const CLOUD_MODEL = getValue(rc, "cloud_model").asString() || DEFAULTS.cloud_model;
+
+const ai = getAI(app, { backend: new GoogleAIBackend() });
+
+// ---------- Output schema (same shape for on-device and cloud) ----------
+const KINDS = ["purchase", "refund", "cancellation", "transfer_out", "transfer_in", "not_a_payment"];
+
+// Plain JSON Schema for Chrome's Prompt API (responseConstraint).
+const jsonSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: KINDS },
+    amount: { type: "number" },
+    currency: { type: "string" },
+    merchant: { type: "string" },
+    category: { type: "string", enum: CATEGORIES },
+    date: { type: "string" },
+    time: { type: "string" },
+    payment_method: { type: "string" },
+    confidence: { type: "number" },
+  },
+  required: ["kind", "amount", "currency", "merchant", "category", "date", "time", "payment_method", "confidence"],
+  additionalProperties: false,
+};
+
+// Same schema for Gemini in the cloud.
+const cloudSchema = Schema.object({
+  properties: {
+    kind: Schema.enumString({ enum: KINDS }),
+    amount: Schema.number(),
+    currency: Schema.string(),
+    merchant: Schema.string(),
+    category: Schema.enumString({ enum: CATEGORIES }),
+    date: Schema.string(),
+    time: Schema.string(),
+    payment_method: Schema.string(),
+    confidence: Schema.number(),
+  },
+});
+
+const MODE_MAP = {
+  prefer_on_device: InferenceMode.PREFER_ON_DEVICE,
+  only_on_device: InferenceMode.ONLY_ON_DEVICE,
+  only_in_cloud: InferenceMode.ONLY_IN_CLOUD,
+};
+
+// Text requests declare text-only input so they can run on-device even when
+// Chrome's multimodal flag is off. Image requests declare text + image.
+function makeModel(modeKey, withImage) {
+  return getGenerativeModel(ai, {
+    mode: MODE_MAP[modeKey],
+    onDeviceParams: {
+      createOptions: {
+        expectedInputs: withImage
+          ? [{ type: "text", languages: ["en"] }, { type: "image" }]
+          : [{ type: "text", languages: ["en"] }],
+        expectedOutputs: [{ type: "text", languages: ["en"] }],
+      },
+      promptOptions: { responseConstraint: jsonSchema },
+    },
+    inCloudParams: {
+      model: CLOUD_MODEL,
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: cloudSchema,
+        temperature: 0,
+      },
+    },
+  });
+}
+
+function instructions() {
+  const today = new Date().toISOString().slice(0, 10);
+  return `You extract one expense record from a bank/card payment notification (SMS, push alert, or app screenshot). The text may be Korean or English.
+Today is ${today}. Return JSON only.
+Rules:
+- amount: a plain number with no separators (12,500원 -> 12500). Use the paid amount, not a balance (잔액/누적).
+- currency: ISO code (원/KRW -> "KRW", $ -> "USD").
+- kind: "purchase" for 승인/approved; "cancellation" for 취소; "refund" for 환불; "transfer_out" for 출금/이체 sent; "transfer_in" for 입금 received; "not_a_payment" for anything else.
+- merchant: the shop or counterparty name as written; "" if none.
+- category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer".
+- date: YYYY-MM-DD (assume the current year if missing); time: HH:MM 24h; "" if unknown.
+- payment_method: card or bank name with last digits if shown, e.g. "Hanbit Card (1234)".
+- confidence: 0 to 1.`;
+}
+
+// ---------- UI state ----------
+const $ = (id) => document.getElementById(id);
+const modeSel = $("mode");
+modeSel.value = getValue(rc, "default_mode").asString() || DEFAULTS.default_mode;
+let activeTab = "text";
+let imagePart = null; // { inlineData: { data, mimeType } }
+let lastRecord = null;
+
+// All sample alerts are made up: fictional card issuers, banks and shops.
+const SAMPLES = [
+  "[Web발신]\n한빛카드(1234)승인\n홍*동\n12,500원 일시불\n11/28 12:41\n모퉁이커피 회기역점\n누적1,234,560원",
+  "[Web발신]\n[하늘은행]11/27 19:02\n123456**789\n김철수\n출금 50,000\n잔액1,203,400",
+  "Northwind Bank: A $43.18 transaction was made at CORNER MARKET #552 on your card ending in 0921 on Nov 26, 2026 at 6:15 PM ET.",
+  "[Web발신] 누리카드 승인취소 홍*동 29,900원 11/25 09:13 온마켓",
+];
+
+// ---------- On-device availability ----------
+async function refreshDeviceStatus() {
+  const status = $("deviceStatus");
+  if (!("LanguageModel" in self)) {
+    status.textContent = "not available in this browser (cloud will be used)";
+    return;
+  }
+  try {
+    const a = await LanguageModel.availability({
+      expectedInputs: [{ type: "text", languages: ["en"] }],
+      expectedOutputs: [{ type: "text", languages: ["en"] }],
+    });
+    status.textContent = a;
+    $("downloadBtn").hidden = !(a === "downloadable" || a === "downloading");
+  } catch (e) {
+    status.textContent = "error: " + e.message;
+  }
+}
+
+$("downloadBtn").addEventListener("click", async () => {
+  // Model download must start from a user gesture.
+  const bar = $("dlProgress");
+  bar.hidden = false;
+  const m = makeModel("prefer_on_device", false);
+  await m.initializeDeviceModel((loaded) => {
+    bar.value = loaded;
+    if (loaded >= 1) setTimeout(refreshDeviceStatus, 1500);
+  });
+  $("deviceStatus").textContent = "downloading…";
+});
+
+// ---------- Tabs, samples, image ----------
+document.querySelectorAll(".tab").forEach((t) =>
+  t.addEventListener("click", () => {
+    activeTab = t.dataset.tab;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelectorAll(".pane").forEach((p) => (p.hidden = p.dataset.pane !== activeTab));
+  })
+);
+
+document.querySelectorAll(".sample[data-i]").forEach((b) =>
+  b.addEventListener("click", () => ($("alertText").value = SAMPLES[+b.dataset.i]))
+);
+
+$("imageInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (!["image/png", "image/jpeg"].includes(file.type)) return showError("Please use a PNG or JPEG image.");
+  setImage(await fileToDataUrl(file), file.type);
+});
+
+$("sampleImg").addEventListener("click", () => setImage(drawSampleScreenshot(), "image/png"));
+
+function setImage(dataUrl, mimeType) {
+  imagePart = { inlineData: { data: dataUrl.split(",")[1], mimeType } };
+  const img = $("preview");
+  img.src = dataUrl;
+  img.hidden = false;
+}
+
+function fileToDataUrl(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+
+// A fake phone notification drawn on a canvas, so the demo needs no real data.
+function drawSampleScreenshot() {
+  const c = document.createElement("canvas");
+  c.width = 720;
+  c.height = 300;
+  const g = c.getContext("2d");
+  g.fillStyle = "#1c1c1e";
+  g.fillRect(0, 0, 720, 300);
+  g.fillStyle = "#2c2c2e";
+  g.beginPath();
+  g.roundRect(24, 24, 672, 252, 28);
+  g.fill();
+  g.fillStyle = "#8e8e93";
+  g.font = "26px sans-serif";
+  g.fillText("MESSAGES · now", 56, 76);
+  g.fillStyle = "#fff";
+  g.font = "bold 32px sans-serif";
+  g.fillText("별빛카드 승인", 56, 128);
+  g.font = "30px sans-serif";
+  g.fillText("8,900원 일시불  11/28 08:05", 56, 180);
+  g.fillText("동네편의점 이문점  누적 412,300원", 56, 228);
+  return c.toDataURL("image/png");
+}
+
+// ---------- Extraction ----------
+$("parseBtn").addEventListener("click", async () => {
+  hideError();
+  const btn = $("parseBtn");
+  let parts;
+  if (activeTab === "text") {
+    const text = $("alertText").value.trim();
+    if (!text) return showError("Paste a payment alert first.");
+    parts = [{ text: `${instructions()}\n\nNotification:\n"""${text}"""` }];
+  } else {
+    if (!imagePart) return showError("Choose a screenshot first.");
+    parts = [{ text: `${instructions()}\n\nThe notification is in this screenshot.` }, imagePart];
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Extracting…";
+  const t0 = performance.now();
+  try {
+    const model = makeModel(modeSel.value, activeTab === "image");
+    const result = await model.generateContent(parts);
+    const ms = Math.round(performance.now() - t0);
+    const source = result.response.inferenceSource || (modeSel.value === "only_in_cloud" ? InferenceSource.IN_CLOUD : "unknown");
+    const record = JSON.parse(stripFences(result.response.text()));
+    record.category = CATEGORIES.includes(record.category) ? record.category : "Other";
+    lastRecord = { ...record, source, ms, savedAt: Date.now() };
+    renderResult(lastRecord);
+  } catch (e) {
+    console.error(e);
+    showError(
+      modeSel.value === "only_on_device"
+        ? `On-device model couldn't run here (${e.message}). Try "Prefer on-device".`
+        : `Extraction failed: ${e.message}`
+    );
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Extract expense";
+  }
+});
+
+function stripFences(s) {
+  return s.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "").trim();
+}
+
+function fmtAmount(r) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: r.currency || "KRW" }).format(r.amount);
+  } catch {
+    return `${r.amount} ${r.currency}`;
+  }
+}
+
+function renderResult(r) {
+  $("resultCard").hidden = false;
+  const badge = $("sourceBadge");
+  const onDevice = r.source === InferenceSource.ON_DEVICE;
+  badge.textContent = `${onDevice ? "On-device · Gemini Nano" : r.source === InferenceSource.IN_CLOUD ? "Cloud · Gemini" : r.source} · ${r.ms} ms`;
+  badge.className = "badge " + (onDevice ? "device" : "cloud");
+  const rows = [
+    ["Type", r.kind],
+    ["Amount", fmtAmount(r)],
+    ["Merchant", r.merchant || "—"],
+    ["Category", r.category],
+    ["When", [r.date, r.time].filter(Boolean).join(" ") || "—"],
+    ["Paid with", r.payment_method || "—"],
+    ["Confidence", Math.round((r.confidence || 0) * 100) + "%"],
+  ];
+  $("result").replaceChildren(
+    ...rows.flatMap(([k, v]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      return [dt, dd];
+    })
+  );
+  $("raw").textContent = JSON.stringify(r, null, 2);
+  $("saveBtn").disabled = r.kind === "not_a_payment";
+}
+
+// ---------- Local list (never leaves the browser) ----------
+const KEY = "snapspend.history.v1";
+function loadHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+function saveHistory(h) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(h));
+  } catch {}
+}
+
+function renderHistory() {
+  const h = loadHistory();
+  $("history").replaceChildren(
+    ...h.map((r) => {
+      const li = document.createElement("li");
+      const sign = ["refund", "cancellation", "transfer_in"].includes(r.kind) ? "+" : "−";
+      li.textContent = `${r.date || ""} ${r.merchant || r.kind} · ${r.category} · ${sign}${fmtAmount(r)} · ${r.source === InferenceSource.ON_DEVICE ? "📱" : "☁️"}`;
+      return li;
+    })
+  );
+  // Spend total per currency: purchases and transfers out minus refunds/cancellations.
+  const totals = {};
+  for (const r of h) {
+    const s = { purchase: 1, transfer_out: 1, refund: -1, cancellation: -1 }[r.kind] || 0;
+    totals[r.currency] = (totals[r.currency] || 0) + s * r.amount;
+  }
+  $("total").textContent = Object.keys(totals).length
+    ? "Net spend: " + Object.entries(totals).map(([c, a]) => fmtAmount({ amount: a, currency: c })).join(" · ")
+    : "Nothing saved yet.";
+}
+
+$("saveBtn").addEventListener("click", () => {
+  if (!lastRecord) return;
+  saveHistory([lastRecord, ...loadHistory()].slice(0, 200));
+  renderHistory();
+  $("saveBtn").disabled = true;
+});
+$("clearBtn").addEventListener("click", () => {
+  saveHistory([]);
+  renderHistory();
+});
+
+function showError(m) {
+  const e = $("error");
+  e.textContent = m;
+  e.hidden = false;
+}
+function hideError() {
+  $("error").hidden = true;
+}
+
+refreshDeviceStatus();
+renderHistory();

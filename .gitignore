@@ -1,0 +1,5 @@
+.claude/
+.DS_Store
+GUIDE_KO.md
+submission/
+firebase-config.js

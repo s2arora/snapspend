@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SnapSpend — private payment-alert parser</title>
+  <meta name="description" content="Turn a card payment SMS or a payment screenshot into a clean expense record with hybrid on-device + cloud AI (Firebase AI Logic)." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>SnapSpend</h1>
+    <p class="tag">Paste a payment alert or drop a screenshot. Get amount, merchant and category. On your device first.</p>
+  </header>
+
+  <main>
+    <section class="card" id="engine">
+      <div class="row">
+        <label for="mode">Inference mode</label>
+        <select id="mode">
+          <option value="prefer_on_device" selected>Prefer on-device (fallback to cloud)</option>
+          <option value="only_on_device">On-device only (most private)</option>
+          <option value="only_in_cloud">Cloud only</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>On-device model (Gemini Nano in Chrome):</span>
+        <strong id="deviceStatus">checking…</strong>
+        <button id="downloadBtn" type="button" hidden>Download model</button>
+      </div>
+      <progress id="dlProgress" max="1" value="0" hidden></progress>
+    </section>
+
+    <section class="card">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab active" data-tab="text" type="button">Text alert</button>
+        <button role="tab" class="tab" data-tab="image" type="button">Screenshot</button>
+      </div>
+
+      <div class="pane" data-pane="text">
+        <textarea id="alertText" rows="5" placeholder="e.g. [Web발신] 한빛카드(1234)승인 홍*동 12,500원 일시불 11/28 12:41 모퉁이커피 회기역점"></textarea>
+        <div class="samples">
+          <span>Samples:</span>
+          <button type="button" class="sample" data-i="0">KR card</button>
+          <button type="button" class="sample" data-i="1">KR transfer</button>
+          <button type="button" class="sample" data-i="2">US card</button>
+          <button type="button" class="sample" data-i="3">KR cancel</button>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="image" hidden>
+        <label class="drop" id="drop">
+          <input id="imageInput" type="file" accept="image/png,image/jpeg" hidden />
+          <span>Tap to choose a PNG/JPEG screenshot</span>
+          <img id="preview" alt="" hidden />
+        </label>
+        <button type="button" id="sampleImg" class="sample">Use a generated sample screenshot</button>
+      </div>
+
+      <button id="parseBtn" type="button" class="primary">Extract expense</button>
+    </section>
+
+    <section class="card" id="resultCard" hidden>
+      <div class="row between">
+        <h2>Result</h2>
+        <span id="sourceBadge" class="badge"></span>
+      </div>
+      <dl id="result"></dl>
+      <details><summary>Raw JSON</summary><pre id="raw"></pre></details>
+      <button id="saveBtn" type="button">Save to my list</button>
+    </section>
+
+    <section class="card">
+      <div class="row between">
+        <h2>My list <small>(stored only in this browser)</small></h2>
+        <button id="clearBtn" type="button" class="ghost">Clear</button>
+      </div>
+      <ul id="history"></ul>
+      <p id="total" class="muted"></p>
+    </section>
+
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+
+  <footer class="muted">
+    Built with Firebase AI Logic hybrid inference + App Check + Remote Config. Apache-2.0.
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
