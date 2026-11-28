@@ -149,7 +149,7 @@ Today is ${today}. Return JSON only.
 Rules:
 - amount: a plain number with no separators (12,500원 -> 12500). Use the paid amount, not a balance (잔액/누적).
 - currency: ISO code (원/KRW -> "KRW", $ -> "USD").
-- kind: "purchase" for 승인/approved; "cancellation" for 취소; "refund" for 환불; "transfer_out" for 출금/이체 sent; "transfer_in" for 입금 received; "not_a_payment" for anything else.
+- kind: "purchase" for 승인/결제 완료/approved; "cancellation" for 취소; "refund" for 환불; "transfer_out" for 출금/이체 sent; "transfer_in" for 입금 received; "not_a_payment" for anything else.
 - merchant: the shop name (for purchases) or the other person/account (for transfers), copied exactly as written; "" only if truly absent.
 - category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer". Convenience stores (편의점) and supermarkets (마트) -> "Groceries"; coffee shops (커피/카페) -> "Cafe".
 - date: YYYY-MM-DD (assume the current year if missing); time: HH:MM 24h; "" if unknown.
@@ -260,27 +260,55 @@ function fileToDataUrl(file) {
   });
 }
 
-// A fake phone notification drawn on a canvas, so the demo needs no real data.
+// A made-up "payment complete" screen drawn on a canvas, so the demo needs no real data.
+// This is the screen you'd screenshot for a small payment that never sent a text.
 function drawSampleScreenshot() {
+  const W = 540, H = 720;
   const c = document.createElement("canvas");
-  c.width = 720;
-  c.height = 300;
+  c.width = W;
+  c.height = H;
   const g = c.getContext("2d");
-  g.fillStyle = "#1c1c1e";
-  g.fillRect(0, 0, 720, 300);
-  g.fillStyle = "#2c2c2e";
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = "#2f6fed";
   g.beginPath();
-  g.roundRect(24, 24, 672, 252, 28);
+  g.arc(W / 2, 120, 44, 0, Math.PI * 2);
   g.fill();
-  g.fillStyle = "#8e8e93";
-  g.font = "26px sans-serif";
-  g.fillText("MESSAGES · now", 56, 76);
-  g.fillStyle = "#fff";
-  g.font = "bold 32px sans-serif";
-  g.fillText("한빛카드 승인", 56, 128);
+  g.strokeStyle = "#fff";
+  g.lineWidth = 9;
+  g.lineCap = g.lineJoin = "round";
+  g.beginPath();
+  g.moveTo(W / 2 - 20, 122);
+  g.lineTo(W / 2 - 4, 138);
+  g.lineTo(W / 2 + 22, 106);
+  g.stroke();
+  g.textAlign = "center";
+  g.fillStyle = "#111";
+  g.font = "bold 34px sans-serif";
+  g.fillText("결제 완료", W / 2, 222);
+  g.font = "bold 54px sans-serif";
+  g.fillText("4,800원", W / 2, 300);
+  g.fillStyle = "#eee";
+  g.fillRect(40, 350, W - 80, 2);
   g.font = "30px sans-serif";
-  g.fillText("8,900원 일시불  11/28 08:05", 56, 180);
-  g.fillText("동네편의점 이문점  누적 412,300원", 56, 228);
+  const rows = [["가맹점", "동네편의점 이문점"], ["결제수단", "누리카드"], ["일시", "2026.11.28 08:05"], ["할부", "일시불"]];
+  rows.forEach(([k, v], i) => {
+    const y = 410 + i * 62;
+    g.textAlign = "left";
+    g.fillStyle = "#888";
+    g.fillText(k, 48, y);
+    g.textAlign = "right";
+    g.fillStyle = "#111";
+    g.fillText(v, W - 48, y);
+  });
+  g.fillStyle = "#2f6fed";
+  g.beginPath();
+  g.roundRect(40, 640, W - 80, 60, 14);
+  g.fill();
+  g.fillStyle = "#fff";
+  g.textAlign = "center";
+  g.font = "bold 28px sans-serif";
+  g.fillText("확인", W / 2, 680);
   return c.toDataURL("image/png");
 }
 
@@ -514,15 +542,19 @@ function renderHistory() {
       return li;
     })
   );
-  // Spend total per currency: purchases and transfers out minus refunds/cancellations.
-  const totals = {};
+  // Spending per currency: purchases minus refunds/cancellations.
+  // Transfers are money moving, not money spent, so they're counted on their own.
+  const spent = {};
+  const moved = {};
   for (const r of h) {
-    const s = { purchase: 1, transfer_out: 1, refund: -1, cancellation: -1 }[r.kind] || 0;
-    totals[r.currency] = (totals[r.currency] || 0) + s * r.amount;
+    const s = { purchase: 1, refund: -1, cancellation: -1 }[r.kind];
+    if (s) spent[r.currency] = (spent[r.currency] || 0) + s * r.amount;
+    if (r.kind === "transfer_out" || r.kind === "transfer_in") moved[r.currency] = (moved[r.currency] || 0) + r.amount;
   }
-  $("total").textContent = Object.keys(totals).length
-    ? "Net spend: " + Object.entries(totals).map(([c, a]) => fmtAmount({ amount: a, currency: c })).join(" · ")
-    : "";
+  const fmtAll = (o) => Object.entries(o).map(([c, a]) => fmtAmount({ amount: a, currency: c })).join(" · ");
+  $("total").replaceChildren();
+  if (Object.keys(spent).length) $("total").append(el("div", null, "Spent: " + fmtAll(spent)));
+  if (Object.keys(moved).length) $("total").append(el("div", "li-sub", "Transfers, not counted as spending: " + fmtAll(moved)));
 }
 
 $("saveBtn").addEventListener("click", () => {
