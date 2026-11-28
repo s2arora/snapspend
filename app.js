@@ -135,10 +135,10 @@ Rules:
 - amount: a plain number with no separators (12,500원 -> 12500). Use the paid amount, not a balance (잔액/누적).
 - currency: ISO code (원/KRW -> "KRW", $ -> "USD").
 - kind: "purchase" for 승인/approved; "cancellation" for 취소; "refund" for 환불; "transfer_out" for 출금/이체 sent; "transfer_in" for 입금 received; "not_a_payment" for anything else.
-- merchant: the shop or counterparty name as written; "" if none.
+- merchant: the shop name (for purchases) or the other person/account (for transfers), copied exactly as written; "" only if truly absent.
 - category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer".
 - date: YYYY-MM-DD (assume the current year if missing); time: HH:MM 24h; "" if unknown.
-- payment_method: card or bank name with last digits if shown, e.g. "Hanbit Card (1234)".
+- payment_method: the card or bank name exactly as written in the notification, plus last digits if shown; "" if none.
 - confidence: 0 to 1.`;
 }
 
@@ -270,6 +270,19 @@ function drawSampleScreenshot() {
 }
 
 // ---------- Extraction ----------
+async function extract(modeKey, withImage, parts) {
+  const result = await makeModel(modeKey, withImage).generateContent(parts);
+  const source =
+    result.response.inferenceSource || (modeKey === "only_in_cloud" ? InferenceSource.IN_CLOUD : "unknown");
+  const record = JSON.parse(stripFences(result.response.text()));
+  record.category = CATEGORIES.includes(record.category) ? record.category : "Other";
+  // Small models sometimes miss this one; a transfer is always a transfer.
+  if ((record.kind === "transfer_out" || record.kind === "transfer_in") && CATEGORIES.includes("Transfer")) {
+    record.category = "Transfer";
+  }
+  return { record, source };
+}
+
 $("parseBtn").addEventListener("click", async () => {
   hideError();
   const btn = $("parseBtn");
@@ -287,17 +300,26 @@ $("parseBtn").addEventListener("click", async () => {
   btn.textContent = "Extracting…";
   const t0 = performance.now();
   try {
-    const model = makeModel(modeSel.value, activeTab === "image");
-    const result = await model.generateContent(parts);
-    const ms = Math.round(performance.now() - t0);
-    const source = result.response.inferenceSource || (modeSel.value === "only_in_cloud" ? InferenceSource.IN_CLOUD : "unknown");
-    const record = JSON.parse(stripFences(result.response.text()));
-    record.category = CATEGORIES.includes(record.category) ? record.category : "Other";
-    // Small models sometimes miss this one; a transfer is always a transfer.
-    if (record.kind === "transfer_out" || record.kind === "transfer_in") {
-      if (CATEGORIES.includes("Transfer")) record.category = "Transfer";
+    const withImage = activeTab === "image";
+    let { record, source } = await extract(modeSel.value, withImage, parts);
+    let escalated = false;
+    // Hybrid escalation: in "prefer on-device" mode, if Gemini Nano's answer looks
+    // incomplete (a purchase with no merchant, or low confidence), ask the cloud
+    // model once. "On-device only" never escalates.
+    if (
+      modeSel.value === "prefer_on_device" &&
+      source === InferenceSource.ON_DEVICE &&
+      ((record.kind === "purchase" && !record.merchant) || (record.confidence ?? 1) < 0.6)
+    ) {
+      try {
+        ({ record, source } = await extract("only_in_cloud", withImage, parts));
+        escalated = true;
+      } catch (e) {
+        console.warn("Cloud escalation failed; keeping on-device result", e);
+      }
     }
-    lastRecord = { ...record, source, ms, savedAt: Date.now() };
+    const ms = Math.round(performance.now() - t0);
+    lastRecord = { ...record, source, escalated, ms, savedAt: Date.now() };
     renderResult(lastRecord);
   } catch (e) {
     console.error(e);
@@ -342,7 +364,12 @@ function renderResult(r) {
   $("resultCard").hidden = false;
   const badge = $("sourceBadge");
   const onDevice = r.source === InferenceSource.ON_DEVICE;
-  badge.textContent = `${onDevice ? "📱 On-device · Gemini Nano" : r.source === InferenceSource.IN_CLOUD ? "☁️ Cloud · Gemini" : r.source} · ${r.ms} ms`;
+  const label = onDevice
+    ? "📱 On-device · Gemini Nano"
+    : r.source === InferenceSource.IN_CLOUD
+      ? r.escalated ? "📱→☁️ Nano unsure, Gemini cloud checked" : "☁️ Cloud · Gemini"
+      : r.source;
+  badge.textContent = `${label} · ${r.ms} ms`;
   badge.className = "badge " + (onDevice ? "device" : "cloud");
   $("kindChip").textContent = KIND_LABELS[r.kind] || r.kind;
   const amt = $("amountBig");
