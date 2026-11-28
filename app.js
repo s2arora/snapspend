@@ -159,10 +159,20 @@ const SAMPLES = [
 ];
 
 // ---------- On-device availability ----------
+const DEVICE_LABELS = {
+  available: ["ok", "Ready · available"],
+  downloadable: ["wait", "Not downloaded yet · downloadable"],
+  downloading: ["wait", "Downloading…"],
+  unavailable: ["off", "Not supported here · cloud will be used"],
+};
+function setDevice(state, text) {
+  $("deviceDot").className = "dot " + state;
+  $("deviceStatus").textContent = text;
+}
+
 async function refreshDeviceStatus() {
-  const status = $("deviceStatus");
   if (!("LanguageModel" in self)) {
-    status.textContent = "not available in this browser (cloud will be used)";
+    setDevice("off", "Not in this browser · cloud will be used");
     return;
   }
   try {
@@ -170,10 +180,11 @@ async function refreshDeviceStatus() {
       expectedInputs: [{ type: "text", languages: ["en"] }],
       expectedOutputs: [{ type: "text", languages: ["en"] }],
     });
-    status.textContent = a;
+    const [state, text] = DEVICE_LABELS[a] || ["off", a];
+    setDevice(state, text);
     $("downloadBtn").hidden = !(a === "downloadable" || a === "downloading");
   } catch (e) {
-    status.textContent = "error: " + e.message;
+    setDevice("off", "Error: " + e.message);
   }
 }
 
@@ -186,7 +197,7 @@ $("downloadBtn").addEventListener("click", async () => {
     bar.value = loaded;
     if (loaded >= 1) setTimeout(refreshDeviceStatus, 1500);
   });
-  $("deviceStatus").textContent = "downloading…";
+  setDevice("wait", "Downloading…");
 });
 
 // ---------- Tabs, samples, image ----------
@@ -302,17 +313,33 @@ function fmtAmount(r) {
   }
 }
 
+const KIND_LABELS = {
+  purchase: "Purchase",
+  refund: "Refund",
+  cancellation: "Cancellation",
+  transfer_out: "Transfer out",
+  transfer_in: "Transfer in",
+  not_a_payment: "Not a payment",
+};
+const CATEGORY_ICONS = {
+  Food: "🍜", Cafe: "☕", Groceries: "🛒", Transport: "🚇", Shopping: "🛍️",
+  Bills: "🧾", Health: "💊", Entertainment: "🎬", Transfer: "🔁", Other: "•",
+};
+const isInflow = (r) => ["refund", "cancellation", "transfer_in"].includes(r.kind);
+
 function renderResult(r) {
   $("resultCard").hidden = false;
   const badge = $("sourceBadge");
   const onDevice = r.source === InferenceSource.ON_DEVICE;
-  badge.textContent = `${onDevice ? "On-device · Gemini Nano" : r.source === InferenceSource.IN_CLOUD ? "Cloud · Gemini" : r.source} · ${r.ms} ms`;
+  badge.textContent = `${onDevice ? "📱 On-device · Gemini Nano" : r.source === InferenceSource.IN_CLOUD ? "☁️ Cloud · Gemini" : r.source} · ${r.ms} ms`;
   badge.className = "badge " + (onDevice ? "device" : "cloud");
+  $("kindChip").textContent = KIND_LABELS[r.kind] || r.kind;
+  const amt = $("amountBig");
+  amt.textContent = (isInflow(r) ? "+" : "") + fmtAmount(r);
+  amt.className = "amount" + (isInflow(r) ? " plus" : "");
+  $("merchantBig").textContent = r.merchant || "Unknown merchant";
   const rows = [
-    ["Type", r.kind],
-    ["Amount", fmtAmount(r)],
-    ["Merchant", r.merchant || "—"],
-    ["Category", r.category],
+    ["Category", `${CATEGORY_ICONS[r.category] || ""} ${r.category}`],
     ["When", [r.date, r.time].filter(Boolean).join(" ") || "—"],
     ["Paid with", r.payment_method || "—"],
     ["Confidence", Math.round((r.confidence || 0) * 100) + "%"],
@@ -328,6 +355,8 @@ function renderResult(r) {
   );
   $("raw").textContent = JSON.stringify(r, null, 2);
   $("saveBtn").disabled = r.kind === "not_a_payment";
+  $("saveBtn").textContent = "Save to my list";
+  $("resultCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 // ---------- Local list (never leaves the browser) ----------
@@ -345,13 +374,31 @@ function saveHistory(h) {
   } catch {}
 }
 
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
 function renderHistory() {
   const h = loadHistory();
+  if (!h.length) {
+    $("history").replaceChildren(el("li", "li-sub", "Nothing saved yet. Extract an alert and tap Save."));
+    $("total").textContent = "";
+    return;
+  }
   $("history").replaceChildren(
     ...h.map((r) => {
-      const li = document.createElement("li");
-      const sign = ["refund", "cancellation", "transfer_in"].includes(r.kind) ? "+" : "−";
-      li.textContent = `${r.date || ""} ${r.merchant || r.kind} · ${r.category} · ${sign}${fmtAmount(r)} · ${r.source === InferenceSource.ON_DEVICE ? "📱" : "☁️"}`;
+      const li = el("li");
+      li.append(el("span", "ico", CATEGORY_ICONS[r.category] || "•"));
+      const main = el("div", "li-main");
+      main.append(el("div", "li-title", r.merchant || KIND_LABELS[r.kind] || r.kind));
+      main.append(
+        el("div", "li-sub", `${r.date || ""} · ${r.category} · ${r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"}`)
+      );
+      li.append(main);
+      li.append(el("span", "li-amt" + (isInflow(r) ? " plus" : ""), (isInflow(r) ? "+" : "−") + fmtAmount(r)));
       return li;
     })
   );
@@ -363,7 +410,7 @@ function renderHistory() {
   }
   $("total").textContent = Object.keys(totals).length
     ? "Net spend: " + Object.entries(totals).map(([c, a]) => fmtAmount({ amount: a, currency: c })).join(" · ")
-    : "Nothing saved yet.";
+    : "";
 }
 
 $("saveBtn").addEventListener("click", () => {
@@ -371,6 +418,7 @@ $("saveBtn").addEventListener("click", () => {
   saveHistory([lastRecord, ...loadHistory()].slice(0, 200));
   renderHistory();
   $("saveBtn").disabled = true;
+  $("saveBtn").textContent = "Saved ✓";
 });
 $("clearBtn").addEventListener("click", () => {
   saveHistory([]);

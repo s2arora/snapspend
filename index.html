@@ -5,42 +5,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SnapSpend — private payment-alert parser</title>
   <meta name="description" content="Turn a card payment SMS or a payment screenshot into a clean expense record with hybrid on-device + cloud AI (Firebase AI Logic)." />
+  <meta name="theme-color" content="#0b6e4f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b6e4f'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="top">
-    <h1>SnapSpend</h1>
-    <p class="tag">Paste a payment alert or drop a screenshot. Get amount, merchant and category. On your device first.</p>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M9 11h14M9 16h10M9 21h6"/></svg>
+      </span>
+      <div>
+        <h1>SnapSpend</h1>
+        <p class="tag">Payment alerts in, expense records out. On your device first.</p>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section class="card" id="engine">
-      <div class="row">
-        <label for="mode">Inference mode</label>
-        <select id="mode">
-          <option value="prefer_on_device" selected>Prefer on-device (fallback to cloud)</option>
-          <option value="only_on_device">On-device only (most private)</option>
-          <option value="only_in_cloud">Cloud only</option>
-        </select>
-      </div>
-      <div class="row">
-        <span>On-device model (Gemini Nano in Chrome):</span>
-        <strong id="deviceStatus">checking…</strong>
-        <button id="downloadBtn" type="button" hidden>Download model</button>
+    <section class="card engine" id="engine">
+      <div class="engine-row">
+        <span class="dot" id="deviceDot" aria-hidden="true"></span>
+        <div class="engine-text">
+          <span class="label">Gemini Nano in Chrome</span>
+          <strong id="deviceStatus">checking…</strong>
+        </div>
+        <button id="downloadBtn" type="button" class="small" hidden>Download model</button>
       </div>
       <progress id="dlProgress" max="1" value="0" hidden></progress>
+      <div class="seg" role="radiogroup" aria-label="Inference mode">
+        <select id="mode" aria-label="Inference mode">
+          <option value="prefer_on_device" selected>Hybrid · on-device first, cloud fallback</option>
+          <option value="only_on_device">On-device only · nothing leaves the browser</option>
+          <option value="only_in_cloud">Cloud only · Gemini via Firebase AI Logic</option>
+        </select>
+      </div>
     </section>
 
     <section class="card">
       <div class="tabs" role="tablist">
-        <button role="tab" class="tab active" data-tab="text" type="button">Text alert</button>
-        <button role="tab" class="tab" data-tab="image" type="button">Screenshot</button>
+        <button role="tab" class="tab active" data-tab="text" type="button">✉️ Text alert</button>
+        <button role="tab" class="tab" data-tab="image" type="button">🖼️ Screenshot</button>
       </div>
 
       <div class="pane" data-pane="text">
-        <textarea id="alertText" rows="5" placeholder="e.g. [Web발신] 한빛카드(1234)승인 홍*동 12,500원 일시불 11/28 12:41 모퉁이커피 회기역점"></textarea>
+        <textarea id="alertText" rows="5" placeholder="Paste a card or bank alert, e.g. [Web발신] 한빛카드(1234)승인 홍*동 12,500원 일시불 11/28 12:41 모퉁이커피 회기역점"></textarea>
         <div class="samples">
-          <span>Samples:</span>
+          <span>Try:</span>
           <button type="button" class="sample" data-i="0">KR card</button>
           <button type="button" class="sample" data-i="1">KR transfer</button>
           <button type="button" class="sample" data-i="2">US card</button>
@@ -51,39 +62,45 @@
       <div class="pane" data-pane="image" hidden>
         <label class="drop" id="drop">
           <input id="imageInput" type="file" accept="image/png,image/jpeg" hidden />
-          <span>Tap to choose a PNG/JPEG screenshot</span>
-          <img id="preview" alt="" hidden />
+          <span class="drop-icon" aria-hidden="true">⬆︎</span>
+          <span>Choose a PNG or JPEG screenshot</span>
+          <img id="preview" alt="Selected screenshot" hidden />
         </label>
         <button type="button" id="sampleImg" class="sample">Use a generated sample screenshot</button>
       </div>
 
       <button id="parseBtn" type="button" class="primary">Extract expense</button>
+      <p id="error" class="error" role="alert" hidden></p>
     </section>
 
-    <section class="card" id="resultCard" hidden>
-      <div class="row between">
-        <h2>Result</h2>
+    <section class="card receipt" id="resultCard" hidden>
+      <div class="receipt-head">
         <span id="sourceBadge" class="badge"></span>
+        <span id="kindChip" class="chip"></span>
       </div>
+      <div class="amount" id="amountBig"></div>
+      <div class="merchant" id="merchantBig"></div>
       <dl id="result"></dl>
-      <details><summary>Raw JSON</summary><pre id="raw"></pre></details>
-      <button id="saveBtn" type="button">Save to my list</button>
+      <div class="receipt-actions">
+        <button id="saveBtn" type="button" class="primary small">Save to my list</button>
+        <details><summary>Raw JSON</summary><pre id="raw"></pre></details>
+      </div>
     </section>
 
     <section class="card">
-      <div class="row between">
-        <h2>My list <small>(stored only in this browser)</small></h2>
-        <button id="clearBtn" type="button" class="ghost">Clear</button>
+      <div class="list-head">
+        <h2>My list</h2>
+        <button id="clearBtn" type="button" class="ghost small">Clear</button>
       </div>
+      <p class="muted note">Stored only in this browser.</p>
       <ul id="history"></ul>
-      <p id="total" class="muted"></p>
+      <p id="total" class="total"></p>
     </section>
-
-    <p id="error" class="error" role="alert" hidden></p>
   </main>
 
   <footer class="muted">
-    Built with Firebase AI Logic hybrid inference + App Check + Remote Config. Apache-2.0.
+    Firebase AI Logic hybrid inference · App Check · Remote Config ·
+    <a href="https://github.com/s2arora/snapspend">Source (Apache-2.0)</a>
   </footer>
 
   <script type="module" src="app.js"></script>
