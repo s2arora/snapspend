@@ -61,5 +61,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+      # Give the artifact a moment to register; deploy-pages sometimes can't see it right away.
+      - run: sleep 15
       - id: deployment
         uses: actions/deploy-pages@v5
