@@ -2,7 +2,7 @@
 
 **Turn a card payment SMS or a payment screenshot into a clean expense record, privately, using hybrid on-device + cloud AI with Firebase AI Logic.**
 
-Paste a payment alert (Korean or English) or drop a screenshot. SnapSpend pulls out the amount, merchant, category, date, payment method and transaction type (purchase, refund, cancellation, transfer in/out). Chrome's built-in Gemini Nano runs it on your device when it can, and Gemini in the cloud takes over when it can't. A badge shows which one answered and how long it took.
+Paste a payment alert (Korean or English) or drop a screenshot. SnapSpend pulls out the amount, merchant, category, date, payment method and transaction type (purchase, refund, cancellation, transfer in/out). Chrome's built-in Gemini Nano runs it on your device when it can, and Gemini in the cloud takes over when it can't, or when Nano's answer looks incomplete. A badge shows which one answered and how long it took.
 
 Built for the #BuildHybridAI hackathon (Firebase AI Logic, Nov 2026).
 
@@ -23,6 +23,7 @@ The alerts are also messy. Korean card SMS mix the paid amount with running tota
 | Multimodal on-device: PNG/JPEG screenshot as `inlineData` | screenshot tab |
 | `model.initializeDeviceModel()` with download progress, started from a click | "Download model" button |
 | `result.response.inferenceSource` (`on_device` / `in_cloud`) shown in the UI | result badge |
+| **Hybrid escalation**: in hybrid mode, if Gemini Nano's answer looks incomplete (a purchase with no merchant, or confidence < 0.6), that one alert is re-run with `ONLY_IN_CLOUD`. *On-device only* never escalates. | `extract()` + click handler in [`app.js`](app.js) |
 | **App Check** (reCAPTCHA Enterprise, debug token on localhost) | top of [`app.js`](app.js) |
 | **Remote Config**: category list, cloud model name and default mode, changeable without redeploying | top of [`app.js`](app.js) |
 
