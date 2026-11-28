@@ -409,7 +409,10 @@ $("parseBtn").addEventListener("click", async () => {
     // drags in the date).
     const sourceText = transcript || (activeTab === "text" ? $("alertText").value : "");
     if (sourceText && record.payment_method) record.payment_method = cleanPaymentMethod(record.payment_method, sourceText);
-    if (transcript && !escalated) record.read_on_device = transcript;
+    if (transcript && !escalated) {
+      record.merchant = fullMerchantLine(record.merchant, transcript);
+      record.read_on_device = transcript;
+    }
     const ms = Math.round(performance.now() - t0);
     lastRecord = { ...record, source, escalated, ms, savedAt: Date.now() };
     renderResult(lastRecord);
@@ -425,6 +428,17 @@ $("parseBtn").addEventListener("click", async () => {
     btn.textContent = "Extract expense";
   }
 });
+
+// Nano sometimes returns only part of a shop name ("이문점" for "동네편의점 이문점").
+// If the transcript has a short merchant line that contains the answer, use the whole line.
+function fullMerchantLine(merchant, transcript) {
+  if (!merchant) return merchant;
+  for (const raw of transcript.split("\n")) {
+    const line = raw.replace(/^\s*(가맹점|상호|사용처|결제처|merchant|store)\s*[:：]?\s*/i, "").trim();
+    if (line.length > merchant.length && line.length <= 30 && line.includes(merchant) && !/\d/.test(line)) return line;
+  }
+  return merchant;
+}
 
 function cleanPaymentMethod(pm, src) {
   pm = pm.replace(/X{2,}/g, "").trim();
