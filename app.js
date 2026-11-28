@@ -151,7 +151,7 @@ Rules:
 - currency: ISO code (원/KRW -> "KRW", $ -> "USD").
 - kind: "purchase" for 승인/approved; "cancellation" for 취소; "refund" for 환불; "transfer_out" for 출금/이체 sent; "transfer_in" for 입금 received; "not_a_payment" for anything else.
 - merchant: the shop name (for purchases) or the other person/account (for transfers), copied exactly as written; "" only if truly absent.
-- category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer".
+- category: pick exactly one of: ${CATEGORIES.join(", ")}. Transfers -> "Transfer". Convenience stores (편의점) and supermarkets (마트) -> "Groceries"; coffee shops (커피/카페) -> "Cafe".
 - date: YYYY-MM-DD (assume the current year if missing); time: HH:MM 24h; "" if unknown.
 - payment_method: the card or bank name exactly as written in the notification, plus last digits if shown; "" if none.
 - confidence: 0 to 1.`;
@@ -277,12 +277,21 @@ function drawSampleScreenshot() {
   g.fillText("MESSAGES · now", 56, 76);
   g.fillStyle = "#fff";
   g.font = "bold 32px sans-serif";
-  g.fillText("별빛카드 승인", 56, 128);
+  g.fillText("한빛카드 승인", 56, 128);
   g.font = "30px sans-serif";
   g.fillText("8,900원 일시불  11/28 08:05", 56, 180);
   g.fillText("동네편의점 이문점  누적 412,300원", 56, 228);
   return c.toDataURL("image/png");
 }
+
+// Common shop words win over the model's guess, so the same shop always lands
+// in the same category (small models wobble between close categories).
+const CATEGORY_HINTS = [
+  [/편의점|마트|슈퍼|market|grocer/i, "Groceries"],
+  [/커피|카페|coffee|cafe|café/i, "Cafe"],
+  [/택시|버스|지하철|철도|taxi|transit|metro/i, "Transport"],
+  [/약국|병원|의원|pharmacy|clinic/i, "Health"],
+];
 
 // ---------- Extraction ----------
 async function extract(modeKey, withImage, parts) {
@@ -291,6 +300,10 @@ async function extract(modeKey, withImage, parts) {
     result.response.inferenceSource || (modeKey === "only_in_cloud" ? InferenceSource.IN_CLOUD : "unknown");
   const record = JSON.parse(stripFences(result.response.text()));
   record.category = CATEGORIES.includes(record.category) ? record.category : "Other";
+  if (record.kind === "purchase" || record.kind === "refund" || record.kind === "cancellation") {
+    const hit = CATEGORY_HINTS.find(([re, cat]) => re.test(record.merchant || "") && CATEGORIES.includes(cat));
+    if (hit) record.category = hit[1];
+  }
   // Small models sometimes miss this one; a transfer is always a transfer.
   if ((record.kind === "transfer_out" || record.kind === "transfer_in") && CATEGORIES.includes("Transfer")) {
     record.category = "Transfer";
