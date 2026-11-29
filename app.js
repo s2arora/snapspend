@@ -580,17 +580,17 @@ function renderHistory() {
       li.append(el("span", "ico", CATEGORY_ICONS[r.category] || "•"));
       const main = el("div", "li-main");
       const isMove = r.kind === "transfer_out" || r.kind === "transfer_in";
-      const title = r.merchant || (isMove ? ["Bank transfer", r.payment_method].filter(Boolean).join(" · ") : KIND_LABELS[r.kind] || r.kind);
+      const title = r.merchant || (isMove ? ["Transfer", r.payment_method].filter(Boolean).join(" · ") : KIND_LABELS[r.kind] || r.kind);
       main.append(el("div", "li-title", title));
-      main.append(
-        el(
-          "div",
-          "li-sub",
-          [r.date, isMove ? "Not spending" : r.category, r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"]
-            .filter(Boolean)
-            .join(" · ")
-        )
-      );
+      // Each piece stays on one line; a narrow screen wraps only between pieces.
+      const sub = el("div", "li-sub");
+      [r.date ? r.date.slice(5).replace("-", "/") : "", isMove ? "Not spending" : r.category, r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"]
+        .filter(Boolean)
+        .forEach((t, i) => {
+          if (i) sub.append(" · ");
+          sub.append(el("span", "nw", t));
+        });
+      main.append(sub);
       li.append(main);
       li.append(el("span", "li-amt" + (isInflow(r) ? " plus" : "") + (isMove ? " move" : ""), (isInflow(r) ? "+" : "−") + fmtAmount(r)));
       const del = el("button", "li-del", "×");

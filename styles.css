@@ -160,6 +160,7 @@ pre { white-space: pre-wrap; font-size: 12px; background: var(--soft); padding: 
 .li-main { flex: 1; min-width: 0; }
 .li-title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .li-sub { font-size: 13px; color: var(--muted); }
+.nw { white-space: nowrap; }
 .li-amt { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .li-amt.plus { color: var(--accent); }
 .li-amt.move { color: var(--muted); }
@@ -174,5 +175,5 @@ pre { white-space: pre-wrap; font-size: 12px; background: var(--soft); padding: 
 .stat.spent .stat-value { color: var(--accent); }
 
 .muted { color: var(--muted); font-size: 14px; }
-footer { padding: 6px 16px 36px; text-align: center; }
+footer { padding: 6px 16px 36px; text-align: center; text-wrap: balance; }
 footer a { color: inherit; }
