@@ -7,7 +7,7 @@
   <meta name="description" content="Turn a card payment SMS or a payment screenshot into a clean expense record with hybrid on-device + cloud AI (Firebase AI Logic)." />
   <meta name="theme-color" content="#0b6e4f" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b6e4f'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body>
   <header class="top">
@@ -35,9 +35,9 @@
       <progress id="dlProgress" max="1" value="0" hidden></progress>
       <div class="seg" role="radiogroup" aria-label="Inference mode">
         <select id="mode" aria-label="Inference mode">
-          <option value="prefer_on_device" selected>Hybrid · on-device first, cloud fallback</option>
-          <option value="only_on_device">On-device only · nothing leaves the browser</option>
-          <option value="only_in_cloud">Cloud only · Gemini via Firebase AI Logic</option>
+          <option value="prefer_on_device" selected>Hybrid · on-device first, cloud backup</option>
+          <option value="only_on_device">On-device only · nothing leaves Chrome</option>
+          <option value="only_in_cloud">Cloud only · Gemini</option>
         </select>
       </div>
     </section>
@@ -108,6 +108,6 @@
     <a href="https://github.com/s2arora/snapspend">Source (Apache-2.0)</a>
   </footer>
 
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>
