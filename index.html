@@ -7,7 +7,7 @@
   <meta name="description" content="Turn a card payment SMS or a payment screenshot into a clean expense record with hybrid on-device + cloud AI (Firebase AI Logic)." />
   <meta name="theme-color" content="#0b6e4f" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b6e4f'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <header class="top">
@@ -78,9 +78,14 @@
         <span id="sourceBadge" class="badge"></span>
         <span id="kindChip" class="chip"></span>
       </div>
+      <p id="sourceMeta" class="meta"></p>
       <div class="amount" id="amountBig"></div>
       <div class="merchant" id="merchantBig"></div>
       <dl id="result"></dl>
+      <div id="readBox" class="readbox" hidden>
+        <div class="readbox-h">What Gemini Nano read, on your device</div>
+        <pre id="readText"></pre>
+      </div>
       <div class="receipt-actions">
         <button id="saveBtn" type="button" class="primary small">Save to my list</button>
         <details><summary>Raw JSON</summary><pre id="raw"></pre></details>
@@ -94,7 +99,7 @@
       </div>
       <p class="muted note">Stored only in this browser.</p>
       <ul id="history"></ul>
-      <p id="total" class="total"></p>
+      <div id="total" class="stats"></div>
     </section>
   </main>
 
@@ -103,6 +108,6 @@
     <a href="https://github.com/s2arora/snapspend">Source (Apache-2.0)</a>
   </footer>
 
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>

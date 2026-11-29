@@ -198,8 +198,27 @@ async function refreshDeviceStatus() {
     const [state, text] = DEVICE_LABELS[a] || ["off", a];
     setDevice(state, text);
     $("downloadBtn").hidden = !(a === "downloadable" || a === "downloading");
+    if (a === "available") warmUp();
   } catch (e) {
     setDevice("off", "Error: " + e.message);
+  }
+}
+
+// The first Nano run after a page load can take 15+ seconds while Chrome loads
+// the model into memory. Open (and close) one session early so it's warm by
+// the time someone taps Extract. Nothing is sent anywhere.
+let warmed = false;
+async function warmUp() {
+  if (warmed) return;
+  warmed = true;
+  try {
+    const s = await LanguageModel.create({
+      expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image" }],
+      expectedOutputs: [{ type: "text", languages: ["en"] }],
+    });
+    s.destroy();
+  } catch (e) {
+    console.info("Warm-up skipped", e.message);
   }
 }
 
@@ -353,15 +372,19 @@ $("parseBtn").addEventListener("click", async () => {
   }
 
   btn.disabled = true;
-  btn.textContent = "Extracting…";
+  setBusy(true);
   const t0 = performance.now();
+  let phase = "Extracting";
+  const paint = () => (btn.textContent = `${phase}… ${Math.floor((performance.now() - t0) / 1000)}s`);
+  paint();
+  const tick = setInterval(paint, 250);
   try {
     let withImage = activeTab === "image";
     let transcript = "";
     // Screenshots, on-device path: read the text with Nano first, then parse it as text.
     // If Nano can't run here, fall through to the single image request (cloud in hybrid mode).
     if (withImage && modeSel.value !== "only_in_cloud") {
-      btn.textContent = "Reading screenshot on-device…";
+      phase = "Reading screenshot on-device";
       try {
         const read = await reader.generateContent([{ text: READ_PROMPT }, imagePart]);
         transcript = read.response.text().trim();
@@ -369,7 +392,7 @@ $("parseBtn").addEventListener("click", async () => {
         if (modeSel.value === "only_on_device") throw e;
         console.warn("On-device read failed; sending the image instead", e);
       }
-      btn.textContent = "Extracting…";
+      phase = "Extracting";
     }
     const imageParts = parts;
     if (transcript) {
@@ -424,10 +447,18 @@ $("parseBtn").addEventListener("click", async () => {
         : `Extraction failed: ${e.message}`
     );
   } finally {
+    clearInterval(tick);
+    setBusy(false);
     btn.disabled = false;
     btn.textContent = "Extract expense";
   }
 });
+
+// While a run is going, lock the inputs so the answer matches what's on screen.
+function setBusy(on) {
+  document.querySelectorAll(".tab, .sample, #mode, #alertText").forEach((x) => (x.disabled = on));
+  $("drop").classList.toggle("locked", on);
+}
 
 // Nano sometimes returns only part of a shop name ("이문점" for "동네편의점 이문점").
 // If the transcript has a short merchant line that contains the answer, use the whole line.
@@ -478,13 +509,12 @@ function renderResult(r) {
   $("resultCard").hidden = false;
   const badge = $("sourceBadge");
   const onDevice = r.source === InferenceSource.ON_DEVICE;
-  const label = onDevice
-    ? r.read_on_device ? "📱 On-device · Gemini Nano read + parsed" : "📱 On-device · Gemini Nano"
-    : r.source === InferenceSource.IN_CLOUD
-      ? r.escalated ? "📱→☁️ Nano unsure, Gemini cloud checked" : "☁️ Cloud · Gemini"
-      : r.source;
-  badge.textContent = `${label} · ${r.ms} ms`;
+  badge.textContent = onDevice ? "📱 On-device · Gemini Nano" : r.source === InferenceSource.IN_CLOUD ? "☁️ Cloud · Gemini" : r.source;
   badge.className = "badge " + (onDevice ? "device" : "cloud");
+  const how = onDevice
+    ? r.read_on_device ? "Read + parsed on your device" : "Parsed on your device"
+    : r.escalated ? "Nano unsure, Gemini cloud checked" : "Gemini via Firebase AI Logic";
+  $("sourceMeta").textContent = `${how} · ${(r.ms / 1000).toFixed(1)} s`;
   $("kindChip").textContent = KIND_LABELS[r.kind] || r.kind;
   const amt = $("amountBig");
   amt.textContent = (isInflow(r) ? "+" : "") + fmtAmount(r);
@@ -497,7 +527,9 @@ function renderResult(r) {
     ["Paid with", r.payment_method || "—"],
     ["Confidence", Math.round((r.confidence || 0) * 100) + "%"],
   ];
-  if (r.read_on_device) rows.push(["Read on-device", r.read_on_device.replace(/\s*\n\s*/g, " · ")]);
+  // What Nano read from the screenshot, one line per line (as on the screen).
+  $("readBox").hidden = !r.read_on_device;
+  $("readText").textContent = (r.read_on_device || "").split("\n").map((s) => s.trim()).filter(Boolean).join("\n");
   $("result").replaceChildren(
     ...rows.flatMap(([k, v]) => {
       const dt = document.createElement("dt");
@@ -548,11 +580,26 @@ function renderHistory() {
       li.append(el("span", "ico", CATEGORY_ICONS[r.category] || "•"));
       const main = el("div", "li-main");
       main.append(el("div", "li-title", r.merchant || KIND_LABELS[r.kind] || r.kind));
+      const isMove = r.kind === "transfer_out" || r.kind === "transfer_in";
       main.append(
-        el("div", "li-sub", `${r.date || ""} · ${r.category} · ${r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"}`)
+        el(
+          "div",
+          "li-sub",
+          [r.date, isMove ? "Transfer · not spending" : r.category, r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"]
+            .filter(Boolean)
+            .join(" · ")
+        )
       );
       li.append(main);
-      li.append(el("span", "li-amt" + (isInflow(r) ? " plus" : ""), (isInflow(r) ? "+" : "−") + fmtAmount(r)));
+      li.append(el("span", "li-amt" + (isInflow(r) ? " plus" : "") + (isMove ? " move" : ""), (isInflow(r) ? "+" : "−") + fmtAmount(r)));
+      const del = el("button", "li-del", "×");
+      del.type = "button";
+      del.setAttribute("aria-label", "Remove this entry");
+      del.addEventListener("click", () => {
+        saveHistory(loadHistory().filter((x) => x.savedAt !== r.savedAt));
+        renderHistory();
+      });
+      li.append(del);
       return li;
     })
   );
@@ -566,9 +613,13 @@ function renderHistory() {
     if (r.kind === "transfer_out" || r.kind === "transfer_in") moved[r.currency] = (moved[r.currency] || 0) + r.amount;
   }
   const fmtAll = (o) => Object.entries(o).map(([c, a]) => fmtAmount({ amount: a, currency: c })).join(" · ");
-  $("total").replaceChildren();
-  if (Object.keys(spent).length) $("total").append(el("div", null, "Spent: " + fmtAll(spent)));
-  if (Object.keys(moved).length) $("total").append(el("div", "li-sub", "Transfers, not counted as spending: " + fmtAll(moved)));
+  const tile = (label, value, cls) => {
+    const t = el("div", "stat " + cls);
+    t.append(el("div", "stat-label", label), el("div", "stat-value", value));
+    return t;
+  };
+  $("total").replaceChildren(tile("Spent", Object.keys(spent).length ? fmtAll(spent) : "—", "spent"));
+  if (Object.keys(moved).length) $("total").append(tile("Transfers · not spending", fmtAll(moved), "moved"));
 }
 
 $("saveBtn").addEventListener("click", () => {
