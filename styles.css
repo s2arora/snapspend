@@ -138,7 +138,7 @@ button.ghost { background: none; }
 .meta { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .readbox { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; }
 .readbox-h { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-.readbox pre { margin: 0; padding: 0; background: none; font: 14px/1.6 inherit; font-family: inherit; white-space: pre-wrap; }
+.readbox pre { margin: 0; padding: 0; background: none; font-family: inherit; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
 .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); }
 .amount { font-size: 38px; font-weight: 750; letter-spacing: -0.02em; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .amount.plus { color: var(--accent); }

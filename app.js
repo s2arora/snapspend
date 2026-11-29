@@ -524,7 +524,7 @@ function renderResult(r) {
   const rows = [
     ["Category", `${CATEGORY_ICONS[r.category] || ""} ${r.category}`],
     ["When", [r.date, r.time].filter(Boolean).join(" ") || "—"],
-    ["Paid with", r.payment_method || "—"],
+    [r.kind === "transfer_out" || r.kind === "transfer_in" ? "Bank" : "Paid with", r.payment_method || "—"],
     ["Confidence", Math.round((r.confidence || 0) * 100) + "%"],
   ];
   // What Nano read from the screenshot, one line per line (as on the screen).
@@ -579,13 +579,14 @@ function renderHistory() {
       const li = el("li");
       li.append(el("span", "ico", CATEGORY_ICONS[r.category] || "•"));
       const main = el("div", "li-main");
-      main.append(el("div", "li-title", r.merchant || KIND_LABELS[r.kind] || r.kind));
       const isMove = r.kind === "transfer_out" || r.kind === "transfer_in";
+      const title = r.merchant || (isMove ? ["Bank transfer", r.payment_method].filter(Boolean).join(" · ") : KIND_LABELS[r.kind] || r.kind);
+      main.append(el("div", "li-title", title));
       main.append(
         el(
           "div",
           "li-sub",
-          [r.date, isMove ? "Transfer · not spending" : r.category, r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"]
+          [r.date, isMove ? "Not spending" : r.category, r.source === InferenceSource.ON_DEVICE ? "📱 on-device" : "☁️ cloud"]
             .filter(Boolean)
             .join(" · ")
         )
